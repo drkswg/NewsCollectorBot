@@ -1,0 +1,67 @@
+'use strict';
+
+const dayjs = require('dayjs');
+const { Api } = require('./mtproto/client');
+const { getClient } = require('./mtproto/client');
+
+function textMatchesKeywords(text, keywords) {
+  if (!keywords || !keywords.length) return false;
+  const lc = (text || '').toLowerCase();
+  return keywords.some((k) => lc.includes(String(k).toLowerCase()));
+}
+
+function normalizeChannelKey(input) {
+  const s = String(input).trim();
+  if (/^@/.test(s)) return s.replace(/^@+/, '');
+  if (/^[-]?\d+$/.test(s)) return s; // numeric id
+  return s;
+}
+
+async function resolvePeer(client, channelKey) {
+  const key = normalizeChannelKey(channelKey);
+  return client.getInputEntity(key);
+}
+
+async function fetchSinceLast({ channelKey, sinceMessageId, limit = 200 }) {
+  const client = await getClient();
+  const peer = await resolvePeer(client, channelKey);
+  const res = await client.invoke(
+    new Api.messages.GetHistory({
+      peer,
+      addOffset: 0,
+      offsetId: 0,
+      offsetDate: 0,
+      limit,
+      maxId: 0,
+      minId: sinceMessageId ? sinceMessageId : 0,
+      hash: 0
+    })
+  );
+  const msgs = res.messages || [];
+  // messages are newest->oldest
+  return msgs
+    .map((m) => ({
+      messageId: Number(m.id),
+      date: Number(m.date),
+      text: extractMessageText(m),
+      link: buildPublicLink(res, m)
+    }))
+    .sort((a, b) => a.messageId - b.messageId);
+}
+
+function extractMessageText(m) {
+  // handle Message and MessageService types
+  if (m.message) return m.message;
+  return '';
+}
+
+function buildPublicLink(history, msg) {
+  const chWithUsername = (history.chats || []).find((c) => c.username);
+  const username = chWithUsername?.username;
+  if (username) return `https://t.me/${username}/${Number(msg.id)}`;
+  return undefined;
+}
+
+module.exports = { textMatchesKeywords, fetchSinceLast };
+
+
