@@ -21,12 +21,12 @@ async function resolvePeer(client, channelKey) {
   return client.getInputEntity(key);
 }
 
-async function fetchSinceLast({ channelKey, sinceMessageId, sinceMinutes, limit = 200 }) {
+async function fetchSinceLast({ channelKey, sinceMessageId, sinceCutoffTimestamp, limit = 200 }) {
   const client = await getClient();
   const peer = await resolvePeer(client, channelKey);
 
-  // If sinceMinutes is provided, don't use minId filter (fetch recent and filter by date)
-  const useMinId = sinceMinutes == null && sinceMessageId;
+  // If sinceCutoffTimestamp is provided, don't use minId filter (fetch recent and filter by date)
+  const useMinId = sinceCutoffTimestamp == null && sinceMessageId;
 
   const res = await client.invoke(
     new Api.messages.GetHistory({
@@ -52,10 +52,9 @@ async function fetchSinceLast({ channelKey, sinceMessageId, sinceMinutes, limit 
     channelTitle
   }));
 
-  // If sinceMinutes is specified, filter by date
-  if (sinceMinutes != null && sinceMinutes > 0) {
-    const cutoffTimestamp = Math.floor(Date.now() / 1000) - (sinceMinutes * 60);
-    result = result.filter((m) => m.date >= cutoffTimestamp);
+  // If sinceCutoffTimestamp is specified, filter by date
+  if (sinceCutoffTimestamp != null && sinceCutoffTimestamp > 0) {
+    result = result.filter((m) => m.date >= sinceCutoffTimestamp);
   }
 
   // Sort oldest to newest

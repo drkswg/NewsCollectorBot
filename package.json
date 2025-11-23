@@ -12,11 +12,12 @@
   "dependencies": {
     "dayjs": "^1.11.11",
     "dotenv": "^16.4.5",
-    "telegram": "^2.19.11",
+    "geo-tz": "^8.1.4",
+    "input": "^1.0.1",
     "mongoose": "^8.5.1",
     "p-queue": "^7.4.1",
     "telegraf": "^4.16.3",
-    "input": "^1.0.1"
+    "telegram": "^2.19.11"
   },
   "devDependencies": {
     "nodemon": "^3.1.0"

@@ -4,11 +4,13 @@ const { User } = require('../models/user');
 const { Subscription } = require('../models/subscription');
 const { fetchSinceLast, textMatchesKeywords, normalizeChannelKey } = require('../collector');
 const { formatLine } = require('../utils/format');
+const { getTimezoneByCity, getUserCutoffTimestamp, TimezoneError } = require('../utils/timezone');
 
 function helpText() {
   return [
     'Commands:',
     '/start - register and help',
+    '/set_timezone <city> - set your timezone by city name',
     '/addchannel <username_or_id> - add channel to follow',
     '/removechannel <username_or_id> - remove channel',
     '/list - list channels and keywords',
@@ -34,6 +36,25 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
   });
 
   bot.command('help', async (ctx) => ctx.reply(helpText()));
+
+  bot.command('set_timezone', async (ctx) => {
+    try {
+      const args = (ctx.message.text || '').split(/\s+/).slice(1);
+      if (args.length < 1) return ctx.reply('Usage: /set_timezone <city>\nExample: /set_timezone London');
+      const city = args.join(' ');
+      await ctx.reply(`Looking up timezone for "${city}"...`);
+      const { timezone, displayName } = await getTimezoneByCity(city);
+      const user = await ensureUser(ctx.from);
+      await User.updateOne({ _id: user._id }, { $set: { timezone } });
+      return ctx.reply(`Timezone set to: ${timezone}\nLocation: ${displayName}`);
+    } catch (e) {
+      console.error('/set_timezone error', e);
+      if (e instanceof TimezoneError) {
+        return ctx.reply(`Error: ${e.message}\nPlease try a different city name.`);
+      }
+      return ctx.reply('Failed to set timezone. Please try again later.');
+    }
+  });
 
   bot.command('addchannel', async (ctx) => {
     const args = (ctx.message.text || '').split(/\s+/).slice(1);
@@ -125,16 +146,19 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
       if (!process.env.SESSION) {
         return ctx.reply('MTProto SESSION is not set. Run `npm run login` locally and put SESSION into .env.');
       }
-      // If sinceMinutes provided, use time-based filtering; otherwise use lastMessageId checkpoint
+      // If sinceMinutes provided, require timezone and use time-based filtering
       const fetchParams = { channelKey };
       if (sinceMinutes != null && sinceMinutes > 0) {
-        fetchParams.sinceMinutes = sinceMinutes;
+        if (!user.timezone) {
+          return ctx.reply('Timezone is not set. Please set your timezone first using:\n/set_timezone <city>\n\nExample: /set_timezone London');
+        }
+          fetchParams.sinceCutoffTimestamp = getUserCutoffTimestamp(user.timezone, sinceMinutes);
       } else {
         fetchParams.sinceMessageId = sub.lastMessageId || 0;
       }
       const msgs = await fetchSinceLast(fetchParams);
       const matched = sub.keywords && sub.keywords.length ? msgs.filter((m) => textMatchesKeywords(m.text, sub.keywords)) : msgs;
-      await sendMatches(ctx, channelKey, matched);
+      await sendMatches(ctx, channelKey, matched, user.timezone);
       const newCheckpoint = matched.length ? matched[matched.length - 1].messageId : (msgs[msgs.length - 1]?.messageId || sub.lastMessageId || 0);
       await Subscription.updateOne({ _id: sub._id }, { $set: { lastRunAt: new Date(), lastMessageId: newCheckpoint } });
     } catch (e) {
@@ -157,11 +181,11 @@ async function ensureUser(from) {
   return User.findOne({ telegramUserId });
 }
 
-async function sendMatches(ctx, channelKey, messages) {
+async function sendMatches(ctx, channelKey, messages, timezone) {
   if (!messages.length) return ctx.reply(`No matches for ${channelKey}.`);
   for (const m of messages) {
     // eslint-disable-next-line no-await-in-loop
-    await ctx.reply(formatLine(m, channelKey), { parse_mode: 'HTML', disable_web_page_preview: true });
+    await ctx.reply(formatLine(m, channelKey, timezone), { parse_mode: 'HTML', disable_web_page_preview: true });
   }
 }
 

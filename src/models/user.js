@@ -6,7 +6,8 @@ const userSchema = new mongoose.Schema(
   {
     telegramUserId: { type: Number, required: true, unique: true, index: true },
     username: { type: String },
-    firstName: { type: String }
+    firstName: { type: String },
+    timezone: { type: String } // IANA timezone like "Europe/London"
   },
   { timestamps: true }
 );

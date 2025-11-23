@@ -20,10 +20,12 @@ function scheduleSubscription(sub) {
       const msgs = await fetchSinceLast({ channelKey: fresh.channelKey, sinceMessageId: fresh.lastMessageId || 0 });
       const matched = fresh.keywords && fresh.keywords.length ? msgs.filter((m) => textMatchesKeywords(m.text, fresh.keywords)) : msgs;
       if (matched.length) {
-        const chatId = (await fresh.populate('userId')).userId.telegramUserId;
+        const populated = await fresh.populate('userId');
+        const chatId = populated.userId.telegramUserId;
+        const userTimezone = populated.userId.timezone;
         for (const m of matched) {
           // eslint-disable-next-line no-await-in-loop
-          await bot.telegram.sendMessage(chatId, formatLine(m, fresh.channelKey), { parse_mode: 'HTML', disable_web_page_preview: true });
+          await bot.telegram.sendMessage(chatId, formatLine(m, fresh.channelKey, userTimezone), { parse_mode: 'HTML', disable_web_page_preview: true });
         }
       }
       const newCheckpoint = matched.length ? matched[matched.length - 1].messageId : (msgs[msgs.length - 1]?.messageId || fresh.lastMessageId || 0);

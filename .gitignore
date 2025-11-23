@@ -61,5 +61,6 @@ mongo_data/
 
 # LLM files
 .cursor/
+.claude/
 CLAUDE.md
 GEMINI.md
