@@ -40,7 +40,6 @@ jspm_packages/
 .yarn-integrity
 
 # dotenv environment variables file
-.env
 
 # IDE files
 .vscode/
@@ -59,3 +58,8 @@ Thumbs.db
 
 # Docker volumes
 mongo_data/
+
+# LLM files
+.cursor/
+CLAUDE.md
+GEMINI.md

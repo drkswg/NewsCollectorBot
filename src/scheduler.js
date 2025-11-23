@@ -22,11 +22,9 @@ function scheduleSubscription(sub) {
       const matched = fresh.keywords && fresh.keywords.length ? msgs.filter((m) => textMatchesKeywords(m.text, fresh.keywords)) : msgs;
       if (matched.length) {
         const chatId = (await fresh.populate('userId')).userId.telegramUserId;
-        const lines = matched.map(formatLine);
-        const batches = splitByTextLimit(lines, 3500);
-        for (const batch of batches) {
+        for (const m of matched) {
           // eslint-disable-next-line no-await-in-loop
-          await bot.telegram.sendMessage(chatId, batch.join('\n'), { parse_mode: 'HTML', disable_web_page_preview: true });
+          await bot.telegram.sendMessage(chatId, formatLine(m), { parse_mode: 'HTML', disable_web_page_preview: true });
         }
       }
       const newCheckpoint = matched.length ? matched[matched.length - 1].messageId : (msgs[msgs.length - 1]?.messageId || fresh.lastMessageId || 0);

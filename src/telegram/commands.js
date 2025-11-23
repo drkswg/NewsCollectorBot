@@ -153,12 +153,9 @@ async function ensureUser(from) {
 
 async function sendMatches(ctx, channelKey, messages) {
   if (!messages.length) return ctx.reply(`No matches for ${channelKey}.`);
-  const lines = messages.map(formatLine);
-  const batches = splitByTextLimit(lines, 3500); // keep under Telegram 4096 char limit
-  for (const batch of batches) {
-    const text = batch.join('\n');
+  for (const m of messages) {
     // eslint-disable-next-line no-await-in-loop
-    await ctx.reply(text, { parse_mode: 'HTML', disable_web_page_preview: true });
+    await ctx.reply(formatLine(m), { parse_mode: 'HTML', disable_web_page_preview: true });
   }
 }
 
