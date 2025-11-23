@@ -116,20 +116,26 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
   bot.command('collect', async (ctx) => {
     try {
       const rest = (ctx.message.text || '').split(/\s+/).slice(1);
-      if (rest.length < 1) return ctx.reply('Usage: /collect <channel> [since_message_id]');
+      if (rest.length < 1) return ctx.reply('Usage: /collect <channel> [since_minutes]');
       const channelKey = normalizeChannelKey(rest[0]);
-      const sinceId = rest[1] ? Math.max(0, parseInt(rest[1], 10) || 0) : null;
+      const sinceMinutes = rest[1] ? Math.max(0, parseInt(rest[1], 10) || 0) : null;
       const user = await ensureUser(ctx.from);
       const sub = await Subscription.findOne({ userId: user._id, channelKey });
       if (!sub) return ctx.reply('Channel not found.');
       if (!process.env.SESSION) {
         return ctx.reply('MTProto SESSION is not set. Run `npm run login` locally and put SESSION into .env.');
       }
-      const sinceMessageId = sinceId != null ? sinceId : sub.lastMessageId || 0;
-      const msgs = await fetchSinceLast({ channelKey, sinceMessageId });
+      // If sinceMinutes provided, use time-based filtering; otherwise use lastMessageId checkpoint
+      const fetchParams = { channelKey };
+      if (sinceMinutes != null && sinceMinutes > 0) {
+        fetchParams.sinceMinutes = sinceMinutes;
+      } else {
+        fetchParams.sinceMessageId = sub.lastMessageId || 0;
+      }
+      const msgs = await fetchSinceLast(fetchParams);
       const matched = sub.keywords && sub.keywords.length ? msgs.filter((m) => textMatchesKeywords(m.text, sub.keywords)) : msgs;
       await sendMatches(ctx, channelKey, matched);
-      const newCheckpoint = matched.length ? matched[matched.length - 1].messageId : (msgs[msgs.length - 1]?.messageId || sinceMessageId);
+      const newCheckpoint = matched.length ? matched[matched.length - 1].messageId : (msgs[msgs.length - 1]?.messageId || sub.lastMessageId || 0);
       await Subscription.updateOne({ _id: sub._id }, { $set: { lastRunAt: new Date(), lastMessageId: newCheckpoint } });
     } catch (e) {
       console.error('/collect error', e);

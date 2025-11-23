@@ -21,9 +21,13 @@ async function resolvePeer(client, channelKey) {
   return client.getInputEntity(key);
 }
 
-async function fetchSinceLast({ channelKey, sinceMessageId, limit = 200 }) {
+async function fetchSinceLast({ channelKey, sinceMessageId, sinceMinutes, limit = 200 }) {
   const client = await getClient();
   const peer = await resolvePeer(client, channelKey);
+
+  // If sinceMinutes is provided, don't use minId filter (fetch recent and filter by date)
+  const useMinId = sinceMinutes == null && sinceMessageId;
+
   const res = await client.invoke(
     new Api.messages.GetHistory({
       peer,
@@ -32,22 +36,30 @@ async function fetchSinceLast({ channelKey, sinceMessageId, limit = 200 }) {
       offsetDate: 0,
       limit,
       maxId: 0,
-      minId: sinceMessageId ? sinceMessageId : 0,
+      minId: useMinId ? sinceMessageId : 0,
       hash: 0
     })
   );
   const msgs = res.messages || [];
   const channelTitle = getChannelTitle(res);
-  // messages are newest->oldest
-  return msgs
-    .map((m) => ({
-      messageId: Number(m.id),
-      date: Number(m.date),
-      text: extractMessageText(m),
-      link: buildPublicLink(res, m),
-      channelTitle
-    }))
-    .sort((a, b) => a.messageId - b.messageId);
+
+  // Map messages to our format
+  let result = msgs.map((m) => ({
+    messageId: Number(m.id),
+    date: Number(m.date),
+    text: extractMessageText(m),
+    link: buildPublicLink(res, m),
+    channelTitle
+  }));
+
+  // If sinceMinutes is specified, filter by date
+  if (sinceMinutes != null && sinceMinutes > 0) {
+    const cutoffTimestamp = Math.floor(Date.now() / 1000) - (sinceMinutes * 60);
+    result = result.filter((m) => m.date >= cutoffTimestamp);
+  }
+
+  // Sort oldest to newest
+  return result.sort((a, b) => a.messageId - b.messageId);
 }
 
 function getChannelTitle(history) {
