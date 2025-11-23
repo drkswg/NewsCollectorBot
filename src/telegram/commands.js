@@ -160,9 +160,19 @@ async function sendMatches(ctx, channelKey, messages) {
 }
 
 function formatLine(m) {
-  const dt = m.date ? new Date(m.date * 1000).toISOString().slice(0, 16).replace('T', ' ') : '';
-  if (m.link) return `${dt} — <a href="${m.link}">${escapeHtml(m.text || '(media)')}</a>`;
-  return `${dt} — ${escapeHtml(m.text || '(media)')}`;
+  const dt = m.date ? formatDate(new Date(m.date * 1000)) : '';
+  const text = `${dt} — ${escapeHtml(m.text || '(media)')}`;
+  if (m.link) return `${text}\n\n<a href="${m.link}">Original post</a>`;
+  return text;
+}
+
+function formatDate(d) {
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  const hours = String(d.getHours()).padStart(2, '0');
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  return `${day}.${month}.${year} ${hours}:${minutes}`;
 }
 
 function escapeHtml(s) {
