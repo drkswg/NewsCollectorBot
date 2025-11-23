@@ -24,6 +24,24 @@ async function main() {
   setBot(bot);
   registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob });
   await scheduleAllSubscriptions(scheduleSubscription);
+
+  // Register bot commands for Telegram's command menu (before launch)
+  await bot.telegram.setMyCommands([
+    { command: 'start', description: 'Register and show help' },
+    { command: 'help', description: 'Show available commands' },
+    { command: 'set_timezone', description: 'Set your timezone by city name' },
+    { command: 'addchannel', description: 'Add channel to follow' },
+    { command: 'removechannel', description: 'Remove channel' },
+    { command: 'list', description: 'List channels and keywords' },
+    { command: 'addkw', description: 'Add keywords for channel' },
+    { command: 'removekw', description: 'Remove keywords for channel' },
+    { command: 'setperiod', description: 'Schedule periodic collection' },
+    { command: 'collect', description: 'Collect posts now' }
+  ]);
+
+  // Enable the commands menu button
+  await bot.telegram.setChatMenuButton({ menuButton: { type: 'commands' } });
+
   await bot.launch({ dropPendingUpdates: true });
   console.log('Bot started');
 }
