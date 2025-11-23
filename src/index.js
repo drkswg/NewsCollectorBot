@@ -6,7 +6,7 @@ const { Telegraf } = require('telegraf');
 const { ensureIndexes } = require('./models/_ensureIndexes');
 const { User } = require('./models/user');
 const { registerCommands } = require('./telegram/commands');
-const { scheduleAllSubscriptions, scheduleSubscription, cancelSubscriptionJob } = require('./scheduler');
+const { scheduleAllSubscriptions, scheduleSubscription, cancelSubscriptionJob, setBot } = require('./scheduler');
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://mongo:27017/gramjscollector';
@@ -21,6 +21,7 @@ const bot = new Telegraf(BOT_TOKEN, { handlerTimeout: 60_000 });
 async function main() {
   await mongoose.connect(MONGODB_URI, { autoIndex: true });
   await ensureIndexes();
+  setBot(bot);
   registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob });
   await scheduleAllSubscriptions(scheduleSubscription);
   await bot.launch({ dropPendingUpdates: true });

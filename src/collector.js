@@ -1,6 +1,5 @@
 'use strict';
 
-const dayjs = require('dayjs');
 const { Api } = require('./mtproto/client');
 const { getClient } = require('./mtproto/client');
 
@@ -69,6 +68,6 @@ function buildPublicLink(history, msg) {
   return undefined;
 }
 
-module.exports = { textMatchesKeywords, fetchSinceLast };
+module.exports = { textMatchesKeywords, fetchSinceLast, normalizeChannelKey };
 
 

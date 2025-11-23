@@ -1,9 +1,9 @@
 'use strict';
 
-const dayjs = require('dayjs');
 const { User } = require('../models/user');
 const { Subscription } = require('../models/subscription');
-const { fetchSinceLast, textMatchesKeywords } = require('../collector');
+const { fetchSinceLast, textMatchesKeywords, normalizeChannelKey } = require('../collector');
+const { formatLine } = require('../utils/format');
 
 function helpText() {
   return [
@@ -26,7 +26,7 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
     const firstName = ctx.from.first_name || '';
     await User.updateOne(
       { telegramUserId },
-      { $setOnInsert: { telegramUserId, username, firstName, createdAt: new Date() } },
+      { $setOnInsert: { telegramUserId, username, firstName } },
       { upsert: true }
     );
     await ctx.reply('Welcome! Use /help to see commands.');
@@ -38,7 +38,7 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
   bot.command('addchannel', async (ctx) => {
     const args = (ctx.message.text || '').split(/\s+/).slice(1);
     if (args.length < 1) return ctx.reply('Usage: /addchannel <username_or_id>');
-    const channelKey = normalize(args[0]);
+    const channelKey = normalizeChannelKey(args[0]);
     const user = await ensureUser(ctx.from);
     const existing = await Subscription.findOne({ userId: user._id, channelKey });
     if (existing) return ctx.reply('Channel already added.');
@@ -49,7 +49,7 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
   bot.command('removechannel', async (ctx) => {
     const args = (ctx.message.text || '').split(/\s+/).slice(1);
     if (args.length < 1) return ctx.reply('Usage: /removechannel <username_or_id>');
-    const channelKey = normalize(args[0]);
+    const channelKey = normalizeChannelKey(args[0]);
     const user = await ensureUser(ctx.from);
     const sub = await Subscription.findOneAndDelete({ userId: user._id, channelKey });
     cancelSubscriptionJob(`${user._id.toString()}:${channelKey}`);
@@ -68,7 +68,7 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
   bot.command('addkw', async (ctx) => {
     const rest = (ctx.message.text || '').split(/\s+/).slice(1);
     if (rest.length < 2) return ctx.reply('Usage: /addkw <channel> <kw1,kw2,...>');
-    const channelKey = normalize(rest[0]);
+    const channelKey = normalizeChannelKey(rest[0]);
     const kws = splitKeywords(rest.slice(1).join(' '));
     const user = await ensureUser(ctx.from);
     const sub = await Subscription.findOneAndUpdate(
@@ -83,7 +83,7 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
   bot.command('removekw', async (ctx) => {
     const rest = (ctx.message.text || '').split(/\s+/).slice(1);
     if (rest.length < 2) return ctx.reply('Usage: /removekw <channel> <kw1,kw2,...>');
-    const channelKey = normalize(rest[0]);
+    const channelKey = normalizeChannelKey(rest[0]);
     const kws = splitKeywords(rest.slice(1).join(' '));
     const user = await ensureUser(ctx.from);
     const sub = await Subscription.findOneAndUpdate(
@@ -98,7 +98,7 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
   bot.command('setperiod', async (ctx) => {
     const rest = (ctx.message.text || '').split(/\s+/).slice(1);
     if (rest.length < 2) return ctx.reply('Usage: /setperiod <channel> <minutes>');
-    const channelKey = normalize(rest[0]);
+    const channelKey = normalizeChannelKey(rest[0]);
     const minutes = Math.max(0, parseInt(rest[1], 10) || 0);
     const user = await ensureUser(ctx.from);
     const sub = await Subscription.findOneAndUpdate(
@@ -117,7 +117,7 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
     try {
       const rest = (ctx.message.text || '').split(/\s+/).slice(1);
       if (rest.length < 1) return ctx.reply('Usage: /collect <channel> [since_message_id]');
-      const channelKey = normalize(rest[0]);
+      const channelKey = normalizeChannelKey(rest[0]);
       const sinceId = rest[1] ? Math.max(0, parseInt(rest[1], 10) || 0) : null;
       const user = await ensureUser(ctx.from);
       const sub = await Subscription.findOne({ userId: user._id, channelKey });
@@ -145,7 +145,7 @@ async function ensureUser(from) {
   const firstName = from.first_name || '';
   await User.updateOne(
     { telegramUserId },
-    { $setOnInsert: { telegramUserId, username, firstName, createdAt: new Date() } },
+    { $setOnInsert: { telegramUserId, username, firstName } },
     { upsert: true }
   );
   return User.findOne({ telegramUserId });
@@ -157,59 +157,6 @@ async function sendMatches(ctx, channelKey, messages) {
     // eslint-disable-next-line no-await-in-loop
     await ctx.reply(formatLine(m, channelKey), { parse_mode: 'HTML', disable_web_page_preview: true });
   }
-}
-
-function formatLine(m, channelKey) {
-  const dt = m.date ? formatDate(new Date(m.date * 1000)) : '';
-  const channelName = m.channelTitle || channelKey;
-  const text = `${escapeHtml(channelName)} (${dt}) — ${escapeHtml(m.text || '(media)')}`;
-  if (m.link) return `${text}\n\n<a href="${m.link}">Original post</a>`;
-  return text;
-}
-
-function formatDate(d) {
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
-  const hours = String(d.getHours()).padStart(2, '0');
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  return `${day}.${month}.${year} ${hours}:${minutes}`;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function chunkArray(arr, size) {
-  const out = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
-}
-
-function splitByTextLimit(lines, limit) {
-  const batches = [];
-  let current = [];
-  let length = 0;
-  for (const line of lines) {
-    const addLen = (current.length ? 1 : 0) + line.length; // +1 for newline between lines
-    if (length + addLen > limit && current.length) {
-      batches.push(current);
-      current = [line];
-      length = line.length;
-    } else {
-      if (current.length) length += 1;
-      current.push(line);
-      length += line.length;
-    }
-  }
-  if (current.length) batches.push(current);
-  return batches;
-}
-
-function normalize(s) {
-  const v = String(s).trim();
-  if (/^@/.test(v)) return v.replace(/^@+/, '');
-  return v;
 }
 
 function splitKeywords(s) {

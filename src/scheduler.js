@@ -1,11 +1,10 @@
 'use strict';
 
-const { Telegraf } = require('telegraf');
 const { Subscription } = require('./models/subscription');
 const { fetchSinceLast, textMatchesKeywords } = require('./collector');
+const { formatLine } = require('./utils/format');
 
-const BOT_TOKEN = process.env.BOT_TOKEN;
-const bot = new Telegraf(BOT_TOKEN);
+let bot;
 
 const jobs = new Map();
 
@@ -49,53 +48,10 @@ async function scheduleAllSubscriptions(scheduleFn) {
   subs.forEach((s) => scheduleFn(s));
 }
 
-function formatLine(m, channelKey) {
-  const dt = m.date ? formatDate(new Date(m.date * 1000)) : '';
-  const channelName = m.channelTitle || channelKey;
-  const text = `${escapeHtml(channelName)} (${dt}) — ${escapeHtml(m.text || '(media)')}`;
-  if (m.link) return `${text}\n\n<a href="${m.link}">Original post</a>`;
-  return text;
+function setBot(botInstance) {
+  bot = botInstance;
 }
 
-function formatDate(d) {
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
-  const hours = String(d.getHours()).padStart(2, '0');
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  return `${day}.${month}.${year} ${hours}:${minutes}`;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function chunkArray(arr, size) {
-  const out = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
-}
-
-function splitByTextLimit(lines, limit) {
-  const batches = [];
-  let current = [];
-  let length = 0;
-  for (const line of lines) {
-    const addLen = (current.length ? 1 : 0) + line.length; // +1 for newline between lines
-    if (length + addLen > limit && current.length) {
-      batches.push(current);
-      current = [line];
-      length = line.length;
-    } else {
-      if (current.length) length += 1;
-      current.push(line);
-      length += line.length;
-    }
-  }
-  if (current.length) batches.push(current);
-  return batches;
-}
-
-module.exports = { scheduleSubscription, scheduleAllSubscriptions, cancelSubscriptionJob };
+module.exports = { scheduleSubscription, scheduleAllSubscriptions, cancelSubscriptionJob, setBot };
 
 

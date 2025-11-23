@@ -6,8 +6,7 @@ const userSchema = new mongoose.Schema(
   {
     telegramUserId: { type: Number, required: true, unique: true, index: true },
     username: { type: String },
-    firstName: { type: String },
-    createdAt: { type: Date, default: Date.now }
+    firstName: { type: String }
   },
   { timestamps: true }
 );
