@@ -155,13 +155,14 @@ async function sendMatches(ctx, channelKey, messages) {
   if (!messages.length) return ctx.reply(`No matches for ${channelKey}.`);
   for (const m of messages) {
     // eslint-disable-next-line no-await-in-loop
-    await ctx.reply(formatLine(m), { parse_mode: 'HTML', disable_web_page_preview: true });
+    await ctx.reply(formatLine(m, channelKey), { parse_mode: 'HTML', disable_web_page_preview: true });
   }
 }
 
-function formatLine(m) {
+function formatLine(m, channelKey) {
   const dt = m.date ? formatDate(new Date(m.date * 1000)) : '';
-  const text = `${dt} — ${escapeHtml(m.text || '(media)')}`;
+  const channelName = m.channelTitle || channelKey;
+  const text = `${escapeHtml(channelName)} (${dt}) — ${escapeHtml(m.text || '(media)')}`;
   if (m.link) return `${text}\n\n<a href="${m.link}">Original post</a>`;
   return text;
 }

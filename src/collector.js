@@ -38,15 +38,22 @@ async function fetchSinceLast({ channelKey, sinceMessageId, limit = 200 }) {
     })
   );
   const msgs = res.messages || [];
+  const channelTitle = getChannelTitle(res);
   // messages are newest->oldest
   return msgs
     .map((m) => ({
       messageId: Number(m.id),
       date: Number(m.date),
       text: extractMessageText(m),
-      link: buildPublicLink(res, m)
+      link: buildPublicLink(res, m),
+      channelTitle
     }))
     .sort((a, b) => a.messageId - b.messageId);
+}
+
+function getChannelTitle(history) {
+  const chat = (history.chats || [])[0];
+  return chat?.title || null;
 }
 
 function extractMessageText(m) {
