@@ -18,12 +18,12 @@ function helpText() {
     'Commands:',
     '/start - register and help',
     '/set_timezone - set your timezone by city name',
-    '/addchannel - add channel to follow',
-    '/removechannel - remove channel',
+    '/add_channel - add channel to follow',
+    '/remove_channel - remove channel',
     '/list - list channels and keywords',
-    '/addkw - add keywords for channel',
-    '/removekw - remove keywords for channel',
-    '/setperiod - schedule periodic collection (0 to disable)',
+    '/add_kw - add keywords for channel',
+    '/remove_kw - remove keywords for channel',
+    '/set_period - schedule periodic collection (0 to disable)',
     '/collect - collect now (optionally specify time range)'
   ].join('\n');
 }
@@ -55,7 +55,7 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
     clearConversation(ctx.from.id);
     const user = await ensureUser(ctx.from);
     const subs = await Subscription.find({ userId: user._id }).lean();
-    if (!subs.length) return ctx.reply('No channels. Use /addchannel.');
+    if (!subs.length) return ctx.reply('No channels. Use /add_channel.');
     const lines = subs.map((s) => `- ${s.channelKey}\n  keywords: ${s.keywords.join(', ') || '(none)'}\n  period: ${s.periodMinutes || 0} min\n  lastRun: ${s.lastRunAt ? s.lastRunAt.toISOString() : '(never)'}\n  lastMessageId: ${s.lastMessageId || '(none)'} `);
     return ctx.reply(lines.join('\n\n'));
   });
@@ -68,37 +68,37 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
   });
 
   // Add channel command - interactive
-  bot.command('addchannel', async (ctx) => {
+  bot.command('add_channel', async (ctx) => {
     clearConversation(ctx.from.id);
-    startConversation(ctx.from.id, 'addchannel');
+    startConversation(ctx.from.id, 'add_channel');
     await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
   });
 
   // Remove channel command - interactive
-  bot.command('removechannel', async (ctx) => {
+  bot.command('remove_channel', async (ctx) => {
     clearConversation(ctx.from.id);
-    startConversation(ctx.from.id, 'removechannel');
+    startConversation(ctx.from.id, 'remove_channel');
     await ctx.reply('Please enter the channel username or ID to remove.\nExample: @channelname or channelname');
   });
 
   // Add keywords command - interactive
-  bot.command('addkw', async (ctx) => {
+  bot.command('add_kw', async (ctx) => {
     clearConversation(ctx.from.id);
-    startConversation(ctx.from.id, 'addkw');
+    startConversation(ctx.from.id, 'add_kw');
     await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
   });
 
   // Remove keywords command - interactive
-  bot.command('removekw', async (ctx) => {
+  bot.command('remove_kw', async (ctx) => {
     clearConversation(ctx.from.id);
-    startConversation(ctx.from.id, 'removekw');
+    startConversation(ctx.from.id, 'remove_kw');
     await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
   });
 
   // Set period command - interactive
-  bot.command('setperiod', async (ctx) => {
+  bot.command('set_period', async (ctx) => {
     clearConversation(ctx.from.id);
-    startConversation(ctx.from.id, 'setperiod');
+    startConversation(ctx.from.id, 'set_period');
     await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
   });
 
@@ -132,19 +132,19 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
         case 'set_timezone':
           await handleSetTimezone(ctx, state, text);
           break;
-        case 'addchannel':
+        case 'add_channel':
           await handleAddChannel(ctx, state, text);
           break;
-        case 'removechannel':
+        case 'remove_channel':
           await handleRemoveChannel(ctx, state, text, cancelSubscriptionJob);
           break;
-        case 'addkw':
+        case 'add_kw':
           await handleAddKeywords(ctx, state, text);
           break;
-        case 'removekw':
+        case 'remove_kw':
           await handleRemoveKeywords(ctx, state, text);
           break;
-        case 'setperiod':
+        case 'set_period':
           await handleSetPeriod(ctx, state, text, scheduleSubscription, cancelSubscriptionJob);
           break;
         case 'collect':
@@ -256,7 +256,7 @@ async function handleAddKeywords(ctx, state, text) {
 
     if (!sub) {
       clearConversation(userId);
-      return ctx.reply('❌ Channel not found. Use /addchannel first.');
+      return ctx.reply('❌ Channel not found. Use /add_channel first.');
     }
 
     updateConversation(userId, { channelKey, user });
@@ -344,7 +344,7 @@ async function handleSetPeriod(ctx, state, text, scheduleSubscription, cancelSub
 
     if (!sub) {
       clearConversation(userId);
-      return ctx.reply('❌ Channel not found. Use /addchannel first.');
+      return ctx.reply('❌ Channel not found. Use /add_channel first.');
     }
 
     updateConversation(userId, { channelKey, user });
@@ -392,7 +392,7 @@ async function handleCollect(ctx, state, text) {
 
     if (!sub) {
       clearConversation(userId);
-      return ctx.reply('❌ Channel not found. Use /addchannel first.');
+      return ctx.reply('❌ Channel not found. Use /add_channel first.');
     }
 
     if (!process.env.SESSION) {

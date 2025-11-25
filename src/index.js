@@ -30,12 +30,12 @@ async function main() {
     { command: 'start', description: 'Register and show help' },
     { command: 'help', description: 'Show available commands' },
     { command: 'set_timezone', description: 'Set your timezone by city name' },
-    { command: 'addchannel', description: 'Add channel to follow' },
-    { command: 'removechannel', description: 'Remove channel' },
+    { command: 'add_channel', description: 'Add channel to follow' },
+    { command: 'remove_channel', description: 'Remove channel' },
     { command: 'list', description: 'List channels and keywords' },
-    { command: 'addkw', description: 'Add keywords for channel' },
-    { command: 'removekw', description: 'Remove keywords for channel' },
-    { command: 'setperiod', description: 'Schedule periodic collection' },
+    { command: 'add_kw', description: 'Add keywords for channel' },
+    { command: 'remove_kw', description: 'Remove keywords for channel' },
+    { command: 'set_period', description: 'Schedule periodic collection' },
     { command: 'collect', description: 'Collect posts now' }
   ]);
 
