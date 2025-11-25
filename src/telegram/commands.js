@@ -5,23 +5,31 @@ const { Subscription } = require('../models/subscription');
 const { fetchSinceLast, textMatchesKeywords, normalizeChannelKey } = require('../collector');
 const { formatLine } = require('../utils/format');
 const { getTimezoneByCity, getUserCutoffTimestamp, TimezoneError } = require('../utils/timezone');
+const {
+  startConversation,
+  getConversation,
+  updateConversation,
+  clearConversation,
+  isInConversation
+} = require('./conversationState');
 
 function helpText() {
   return [
     'Commands:',
     '/start - register and help',
-    '/set_timezone <city> - set your timezone by city name',
-    '/addchannel <username_or_id> - add channel to follow',
-    '/removechannel <username_or_id> - remove channel',
+    '/set_timezone - set your timezone by city name',
+    '/addchannel - add channel to follow',
+    '/removechannel - remove channel',
     '/list - list channels and keywords',
-    '/addkw <channel> <kw1,kw2,...> - add keywords for channel',
-    '/removekw <channel> <kw1,kw2,...> - remove keywords for channel',
-    '/setperiod <channel> <minutes> - schedule periodic collection (0 to disable)',
-    '/collect <channel> [since_minutes] - collect now (since given minutes or since last run)'
+    '/addkw - add keywords for channel',
+    '/removekw - remove keywords for channel',
+    '/setperiod - schedule periodic collection (0 to disable)',
+    '/collect - collect now (optionally specify time range)'
   ].join('\n');
 }
 
 function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) {
+  // Start command
   bot.start(async (ctx) => {
     const telegramUserId = ctx.from.id;
     const username = ctx.from.username || '';
@@ -31,54 +39,20 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
       { $setOnInsert: { telegramUserId, username, firstName } },
       { upsert: true }
     );
+    clearConversation(ctx.from.id);
     await ctx.reply('Welcome! Use /help to see commands.');
     await ctx.reply(helpText());
   });
 
-  bot.command('help', async (ctx) => ctx.reply(helpText()));
-
-  bot.command('set_timezone', async (ctx) => {
-    try {
-      const args = (ctx.message.text || '').split(/\s+/).slice(1);
-      if (args.length < 1) return ctx.reply('Usage: /set_timezone <city>\nExample: /set_timezone London');
-      const city = args.join(' ');
-      await ctx.reply(`Looking up timezone for "${city}"...`);
-      const { timezone, displayName } = await getTimezoneByCity(city);
-      const user = await ensureUser(ctx.from);
-      await User.updateOne({ _id: user._id }, { $set: { timezone } });
-      return ctx.reply(`Timezone set to: ${timezone}\nLocation: ${displayName}`);
-    } catch (e) {
-      console.error('/set_timezone error', e);
-      if (e instanceof TimezoneError) {
-        return ctx.reply(`Error: ${e.message}\nPlease try a different city name.`);
-      }
-      return ctx.reply('Failed to set timezone. Please try again later.');
-    }
+  // Help command
+  bot.command('help', async (ctx) => {
+    clearConversation(ctx.from.id);
+    await ctx.reply(helpText());
   });
 
-  bot.command('addchannel', async (ctx) => {
-    const args = (ctx.message.text || '').split(/\s+/).slice(1);
-    if (args.length < 1) return ctx.reply('Usage: /addchannel <username_or_id>');
-    const channelKey = normalizeChannelKey(args[0]);
-    const user = await ensureUser(ctx.from);
-    const existing = await Subscription.findOne({ userId: user._id, channelKey });
-    if (existing) return ctx.reply('Channel already added.');
-    await Subscription.create({ userId: user._id, channelKey, keywords: [], periodMinutes: 0 });
-    return ctx.reply(`Channel added: ${channelKey}`);
-  });
-
-  bot.command('removechannel', async (ctx) => {
-    const args = (ctx.message.text || '').split(/\s+/).slice(1);
-    if (args.length < 1) return ctx.reply('Usage: /removechannel <username_or_id>');
-    const channelKey = normalizeChannelKey(args[0]);
-    const user = await ensureUser(ctx.from);
-    const sub = await Subscription.findOneAndDelete({ userId: user._id, channelKey });
-    cancelSubscriptionJob(`${user._id.toString()}:${channelKey}`);
-    if (!sub) return ctx.reply('Channel not found.');
-    return ctx.reply(`Removed channel ${channelKey}`);
-  });
-
+  // List command (no parameters needed)
   bot.command('list', async (ctx) => {
+    clearConversation(ctx.from.id);
     const user = await ensureUser(ctx.from);
     const subs = await Subscription.find({ userId: user._id }).lean();
     if (!subs.length) return ctx.reply('No channels. Use /addchannel.');
@@ -86,87 +60,405 @@ function registerCommands({ bot, scheduleSubscription, cancelSubscriptionJob }) 
     return ctx.reply(lines.join('\n\n'));
   });
 
+  // Set timezone command - interactive
+  bot.command('set_timezone', async (ctx) => {
+    clearConversation(ctx.from.id);
+    startConversation(ctx.from.id, 'set_timezone');
+    await ctx.reply('Please enter the city name for your timezone.\nExample: London, New York, Tokyo');
+  });
+
+  // Add channel command - interactive
+  bot.command('addchannel', async (ctx) => {
+    clearConversation(ctx.from.id);
+    startConversation(ctx.from.id, 'addchannel');
+    await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
+  });
+
+  // Remove channel command - interactive
+  bot.command('removechannel', async (ctx) => {
+    clearConversation(ctx.from.id);
+    startConversation(ctx.from.id, 'removechannel');
+    await ctx.reply('Please enter the channel username or ID to remove.\nExample: @channelname or channelname');
+  });
+
+  // Add keywords command - interactive
   bot.command('addkw', async (ctx) => {
-    const rest = (ctx.message.text || '').split(/\s+/).slice(1);
-    if (rest.length < 2) return ctx.reply('Usage: /addkw <channel> <kw1,kw2,...>');
-    const channelKey = normalizeChannelKey(rest[0]);
-    const kws = splitKeywords(rest.slice(1).join(' '));
+    clearConversation(ctx.from.id);
+    startConversation(ctx.from.id, 'addkw');
+    await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
+  });
+
+  // Remove keywords command - interactive
+  bot.command('removekw', async (ctx) => {
+    clearConversation(ctx.from.id);
+    startConversation(ctx.from.id, 'removekw');
+    await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
+  });
+
+  // Set period command - interactive
+  bot.command('setperiod', async (ctx) => {
+    clearConversation(ctx.from.id);
+    startConversation(ctx.from.id, 'setperiod');
+    await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
+  });
+
+  // Collect command - interactive
+  bot.command('collect', async (ctx) => {
+    clearConversation(ctx.from.id);
+    startConversation(ctx.from.id, 'collect');
+    await ctx.reply('Please enter the channel username or ID.\nExample: @channelname or channelname');
+  });
+
+  // Text handler for conversation flows
+  bot.on('text', async (ctx) => {
+    const userId = ctx.from.id;
+
+    // Check if user is in a conversation
+    if (!isInConversation(userId)) {
+      return; // Not in a conversation, ignore
+    }
+
+    const state = getConversation(userId);
+    const text = ctx.message.text.trim();
+
+    // Handle /cancel command
+    if (text === '/cancel') {
+      clearConversation(userId);
+      return ctx.reply('Command cancelled.');
+    }
+
+    try {
+      switch (state.command) {
+        case 'set_timezone':
+          await handleSetTimezone(ctx, state, text);
+          break;
+        case 'addchannel':
+          await handleAddChannel(ctx, state, text);
+          break;
+        case 'removechannel':
+          await handleRemoveChannel(ctx, state, text, cancelSubscriptionJob);
+          break;
+        case 'addkw':
+          await handleAddKeywords(ctx, state, text);
+          break;
+        case 'removekw':
+          await handleRemoveKeywords(ctx, state, text);
+          break;
+        case 'setperiod':
+          await handleSetPeriod(ctx, state, text, scheduleSubscription, cancelSubscriptionJob);
+          break;
+        case 'collect':
+          await handleCollect(ctx, state, text);
+          break;
+        default:
+          clearConversation(userId);
+      }
+    } catch (e) {
+      console.error(`Error in conversation handler for ${state.command}:`, e);
+      clearConversation(userId);
+      const msg = e && e.message ? e.message : String(e);
+      await ctx.reply(`Error: ${msg}\n\nCommand cancelled. Please try again.`);
+    }
+  });
+}
+
+// Handler for set_timezone conversation
+async function handleSetTimezone(ctx, state, text) {
+  const userId = ctx.from.id;
+
+  if (state.step === 0) {
+    // Validate city name
+    if (!text || text.length < 2) {
+      return ctx.reply('Invalid city name. Please enter a valid city name (at least 2 characters):');
+    }
+
+    try {
+      await ctx.reply(`Looking up timezone for "${text}"...`);
+      const { timezone, displayName } = await getTimezoneByCity(text);
+      const user = await ensureUser(ctx.from);
+      await User.updateOne({ _id: user._id }, { $set: { timezone } });
+      clearConversation(userId);
+      return ctx.reply(`✓ Timezone set to: ${timezone}\nLocation: ${displayName}`);
+    } catch (e) {
+      if (e instanceof TimezoneError) {
+        clearConversation(userId);
+        return ctx.reply(`Error: ${e.message}\n\nPlease use /set_timezone to try again with a different city name.`);
+      }
+      throw e;
+    }
+  }
+}
+
+// Handler for addchannel conversation
+async function handleAddChannel(ctx, state, text) {
+  const userId = ctx.from.id;
+
+  if (state.step === 0) {
+    // Validate channel input
+    if (!text || text.length < 1) {
+      return ctx.reply('Invalid channel. Please enter a valid channel username or ID:');
+    }
+
+    const channelKey = normalizeChannelKey(text);
     const user = await ensureUser(ctx.from);
+    const existing = await Subscription.findOne({ userId: user._id, channelKey });
+
+    if (existing) {
+      clearConversation(userId);
+      return ctx.reply('❌ Channel already added.');
+    }
+
+    await Subscription.create({ userId: user._id, channelKey, keywords: [], periodMinutes: 0 });
+    clearConversation(userId);
+    return ctx.reply(`✓ Channel added: ${channelKey}`);
+  }
+}
+
+// Handler for removechannel conversation
+async function handleRemoveChannel(ctx, state, text, cancelSubscriptionJob) {
+  const userId = ctx.from.id;
+
+  if (state.step === 0) {
+    // Validate channel input
+    if (!text || text.length < 1) {
+      return ctx.reply('Invalid channel. Please enter a valid channel username or ID:');
+    }
+
+    const channelKey = normalizeChannelKey(text);
+    const user = await ensureUser(ctx.from);
+    const sub = await Subscription.findOneAndDelete({ userId: user._id, channelKey });
+
+    cancelSubscriptionJob(`${user._id.toString()}:${channelKey}`);
+
+    if (!sub) {
+      clearConversation(userId);
+      return ctx.reply('❌ Channel not found.');
+    }
+
+    clearConversation(userId);
+    return ctx.reply(`✓ Removed channel: ${channelKey}`);
+  }
+}
+
+// Handler for addkw conversation
+async function handleAddKeywords(ctx, state, text) {
+  const userId = ctx.from.id;
+
+  if (state.step === 0) {
+    // Step 1: Get channel
+    if (!text || text.length < 1) {
+      return ctx.reply('Invalid channel. Please enter a valid channel username or ID:');
+    }
+
+    const channelKey = normalizeChannelKey(text);
+    const user = await ensureUser(ctx.from);
+    const sub = await Subscription.findOne({ userId: user._id, channelKey });
+
+    if (!sub) {
+      clearConversation(userId);
+      return ctx.reply('❌ Channel not found. Use /addchannel first.');
+    }
+
+    updateConversation(userId, { channelKey, user });
+    return ctx.reply('Please enter keywords separated by commas.\nExample: bitcoin, ethereum, crypto');
+  } else if (state.step === 1) {
+    // Step 2: Get keywords
+    if (!text || text.length < 1) {
+      return ctx.reply('Invalid keywords. Please enter at least one keyword (comma-separated):');
+    }
+
+    const kws = splitKeywords(text);
+
+    if (kws.length === 0) {
+      return ctx.reply('No valid keywords provided. Please enter keywords separated by commas:');
+    }
+
     const sub = await Subscription.findOneAndUpdate(
-      { userId: user._id, channelKey },
+      { userId: state.data.user._id, channelKey: state.data.channelKey },
       { $addToSet: { keywords: { $each: kws } } },
       { new: true }
     );
-    if (!sub) return ctx.reply('Channel not found.');
-    return ctx.reply(`Keywords for ${channelKey}: ${sub.keywords.join(', ')}`);
-  });
 
-  bot.command('removekw', async (ctx) => {
-    const rest = (ctx.message.text || '').split(/\s+/).slice(1);
-    if (rest.length < 2) return ctx.reply('Usage: /removekw <channel> <kw1,kw2,...>');
-    const channelKey = normalizeChannelKey(rest[0]);
-    const kws = splitKeywords(rest.slice(1).join(' '));
+    clearConversation(userId);
+    return ctx.reply(`✓ Keywords for ${state.data.channelKey}:\n${sub.keywords.join(', ')}`);
+  }
+}
+
+// Handler for removekw conversation
+async function handleRemoveKeywords(ctx, state, text) {
+  const userId = ctx.from.id;
+
+  if (state.step === 0) {
+    // Step 1: Get channel
+    if (!text || text.length < 1) {
+      return ctx.reply('Invalid channel. Please enter a valid channel username or ID:');
+    }
+
+    const channelKey = normalizeChannelKey(text);
     const user = await ensureUser(ctx.from);
+    const sub = await Subscription.findOne({ userId: user._id, channelKey });
+
+    if (!sub) {
+      clearConversation(userId);
+      return ctx.reply('❌ Channel not found.');
+    }
+
+    updateConversation(userId, { channelKey, user });
+    return ctx.reply(`Current keywords: ${sub.keywords.join(', ') || '(none)'}\n\nPlease enter keywords to remove (comma-separated):`);
+  } else if (state.step === 1) {
+    // Step 2: Get keywords to remove
+    if (!text || text.length < 1) {
+      return ctx.reply('Invalid keywords. Please enter at least one keyword (comma-separated):');
+    }
+
+    const kws = splitKeywords(text);
+
+    if (kws.length === 0) {
+      return ctx.reply('No valid keywords provided. Please enter keywords separated by commas:');
+    }
+
     const sub = await Subscription.findOneAndUpdate(
-      { userId: user._id, channelKey },
+      { userId: state.data.user._id, channelKey: state.data.channelKey },
       { $pull: { keywords: { $in: kws } } },
       { new: true }
     );
-    if (!sub) return ctx.reply('Channel not found.');
-    return ctx.reply(`Keywords for ${channelKey}: ${sub.keywords.join(', ') || '(none)'}`);
-  });
 
-  bot.command('setperiod', async (ctx) => {
-    const rest = (ctx.message.text || '').split(/\s+/).slice(1);
-    if (rest.length < 2) return ctx.reply('Usage: /setperiod <channel> <minutes>');
-    const channelKey = normalizeChannelKey(rest[0]);
-    const minutes = Math.max(0, parseInt(rest[1], 10) || 0);
+    clearConversation(userId);
+    return ctx.reply(`✓ Keywords for ${state.data.channelKey}:\n${sub.keywords.join(', ') || '(none)'}`);
+  }
+}
+
+// Handler for setperiod conversation
+async function handleSetPeriod(ctx, state, text, scheduleSubscription, cancelSubscriptionJob) {
+  const userId = ctx.from.id;
+
+  if (state.step === 0) {
+    // Step 1: Get channel
+    if (!text || text.length < 1) {
+      return ctx.reply('Invalid channel. Please enter a valid channel username or ID:');
+    }
+
+    const channelKey = normalizeChannelKey(text);
     const user = await ensureUser(ctx.from);
+    const sub = await Subscription.findOne({ userId: user._id, channelKey });
+
+    if (!sub) {
+      clearConversation(userId);
+      return ctx.reply('❌ Channel not found. Use /addchannel first.');
+    }
+
+    updateConversation(userId, { channelKey, user });
+    return ctx.reply('Please enter the collection period in minutes.\nEnter 0 to disable periodic collection.\nExample: 30');
+  } else if (state.step === 1) {
+    // Step 2: Get period
+    const minutes = parseInt(text, 10);
+
+    if (isNaN(minutes) || minutes < 0) {
+      return ctx.reply('Invalid number. Please enter a valid number of minutes (0 or greater):');
+    }
+
+    const finalMinutes = Math.max(0, minutes);
     const sub = await Subscription.findOneAndUpdate(
-      { userId: user._id, channelKey },
-      { $set: { periodMinutes: minutes } },
+      { userId: state.data.user._id, channelKey: state.data.channelKey },
+      { $set: { periodMinutes: finalMinutes } },
       { new: true }
     );
-    if (!sub) return ctx.reply('Channel not found.');
-    const jobId = `${user._id.toString()}:${channelKey}`;
-    cancelSubscriptionJob(jobId);
-    if (minutes > 0) scheduleSubscription(sub);
-    return ctx.reply(`Period for ${channelKey} set to ${minutes} minutes`);
-  });
 
-  bot.command('collect', async (ctx) => {
-    try {
-      const rest = (ctx.message.text || '').split(/\s+/).slice(1);
-      if (rest.length < 1) return ctx.reply('Usage: /collect <channel> [since_minutes]');
-      const channelKey = normalizeChannelKey(rest[0]);
-      const sinceMinutes = rest[1] ? Math.max(0, parseInt(rest[1], 10) || 0) : null;
-      const user = await ensureUser(ctx.from);
-      const sub = await Subscription.findOne({ userId: user._id, channelKey });
-      if (!sub) return ctx.reply('Channel not found.');
-      if (!process.env.SESSION) {
-        return ctx.reply('MTProto SESSION is not set. Run `npm run login` locally and put SESSION into .env.');
+    const jobId = `${state.data.user._id.toString()}:${state.data.channelKey}`;
+    cancelSubscriptionJob(jobId);
+
+    if (finalMinutes > 0) {
+      scheduleSubscription(sub);
+    }
+
+    clearConversation(userId);
+    return ctx.reply(`✓ Period for ${state.data.channelKey} set to ${finalMinutes} minutes${finalMinutes === 0 ? ' (disabled)' : ''}`);
+  }
+}
+
+// Handler for collect conversation
+async function handleCollect(ctx, state, text) {
+  const userId = ctx.from.id;
+
+  if (state.step === 0) {
+    // Step 1: Get channel
+    if (!text || text.length < 1) {
+      return ctx.reply('Invalid channel. Please enter a valid channel username or ID:');
+    }
+
+    const channelKey = normalizeChannelKey(text);
+    const user = await ensureUser(ctx.from);
+    const sub = await Subscription.findOne({ userId: user._id, channelKey });
+
+    if (!sub) {
+      clearConversation(userId);
+      return ctx.reply('❌ Channel not found. Use /addchannel first.');
+    }
+
+    if (!process.env.SESSION) {
+      clearConversation(userId);
+      return ctx.reply('MTProto SESSION is not set. Run `npm run login` locally and put SESSION into .env.');
+    }
+
+    updateConversation(userId, { channelKey, user, sub });
+    return ctx.reply('Do you want to collect messages from a specific time range?\n\nEnter the number of minutes to look back (e.g., 60 for last hour)\nOr type "skip" to collect since last run:');
+  } else if (state.step === 1) {
+    // Step 2: Get optional since_minutes
+    let sinceMinutes = null;
+
+    if (text.toLowerCase() === 'skip' || text === '') {
+      // Use checkpoint mode
+      sinceMinutes = null;
+    } else {
+      const parsed = parseInt(text, 10);
+      if (isNaN(parsed) || parsed < 0) {
+        return ctx.reply('Invalid number. Please enter:\n- A valid number of minutes (e.g., 60)\n- Or type "skip" to collect since last run:');
       }
-      // If sinceMinutes provided, require timezone and use time-based filtering
+      sinceMinutes = parsed;
+    }
+
+    // Perform collection
+    const { channelKey, user, sub } = state.data;
+
+    try {
       const fetchParams = { channelKey };
+
       if (sinceMinutes != null && sinceMinutes > 0) {
         if (!user.timezone) {
-          return ctx.reply('Timezone is not set. Please set your timezone first using:\n/set_timezone <city>\n\nExample: /set_timezone London');
+          clearConversation(userId);
+          return ctx.reply('Timezone is not set. Please set your timezone first using:\n/set_timezone\n\nExample timezone: London');
         }
-          fetchParams.sinceCutoffTimestamp = getUserCutoffTimestamp(user.timezone, sinceMinutes);
+        fetchParams.sinceCutoffTimestamp = getUserCutoffTimestamp(user.timezone, sinceMinutes);
       } else {
         fetchParams.sinceMessageId = sub.lastMessageId || 0;
       }
+
+      await ctx.reply('Collecting messages...');
+
       const msgs = await fetchSinceLast(fetchParams);
-      const matched = sub.keywords && sub.keywords.length ? msgs.filter((m) => textMatchesKeywords(m.text, sub.keywords)) : msgs;
+      const matched = sub.keywords && sub.keywords.length
+        ? msgs.filter((m) => textMatchesKeywords(m.text, sub.keywords))
+        : msgs;
+
       await sendMatches(ctx, channelKey, matched, user.timezone);
-      const newCheckpoint = matched.length ? matched[matched.length - 1].messageId : (msgs[msgs.length - 1]?.messageId || sub.lastMessageId || 0);
-      await Subscription.updateOne({ _id: sub._id }, { $set: { lastRunAt: new Date(), lastMessageId: newCheckpoint } });
+
+      const newCheckpoint = matched.length
+        ? matched[matched.length - 1].messageId
+        : (msgs[msgs.length - 1]?.messageId || sub.lastMessageId || 0);
+
+      await Subscription.updateOne(
+        { _id: sub._id },
+        { $set: { lastRunAt: new Date(), lastMessageId: newCheckpoint } }
+      );
+
+      clearConversation(userId);
     } catch (e) {
       console.error('/collect error', e);
+      clearConversation(userId);
       const msg = e && e.message ? e.message : String(e);
       await ctx.reply(`Collect failed: ${msg}`);
     }
-  });
+  }
 }
 
 async function ensureUser(from) {
@@ -197,5 +489,3 @@ function splitKeywords(s) {
 }
 
 module.exports = { registerCommands };
-
-
