@@ -1,25 +1,62 @@
-version: '3.8'
 services:
   bot:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     restart: unless-stopped
+    ports:
+      - "3000:3000"  # Health check endpoint
     environment:
       - BOT_TOKEN=${BOT_TOKEN}
-      - MONGODB_URI=mongodb://mongo:27017/gramjscollector
       - API_ID=${API_ID}
       - API_HASH=${API_HASH}
       - SESSION=${SESSION}
-      - PHONE_NUMBER=${PHONE_NUMBER}
-      - ACCOUNT_PASSWORD=${ACCOUNT_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/gramjscollector}
+      - HEALTH_PORT=3000
+      - NODE_ENV=production
+
+    # If using MongoDB Atlas - comment out depends_on and mongo service
+    # For local MongoDB - uncomment the following:
     depends_on:
       - mongo
+
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Local MongoDB - comment out if using MongoDB Atlas
   mongo:
     image: mongo:7
     restart: unless-stopped
-    ports:
-      - "27017:27017"
     volumes:
       - mongo_data:/data/db
+    ports:
+      - "27017:27017"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   mongo_data:
-
+    driver: local
