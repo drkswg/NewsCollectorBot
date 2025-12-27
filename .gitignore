@@ -62,6 +62,7 @@ mongo_data/
 # LLM files
 .cursor/
 .claude/
+.codex/
 CLAUDE.md
 GEMINI.md
 AGENTS.md
