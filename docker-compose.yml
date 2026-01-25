@@ -13,6 +13,8 @@ services:
       - SESSION=${SESSION}
       - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/gramjscollector}
       - HEALTH_PORT=3000
+      - BOT_POLL_TIMEOUT_SECONDS=${BOT_POLL_TIMEOUT_SECONDS}
+      - DEBUG_TELEGRAF=${DEBUG_TELEGRAF}
       - NODE_ENV=production
 
     # If using MongoDB Atlas - comment out depends_on and mongo service

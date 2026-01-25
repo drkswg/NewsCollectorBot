@@ -15,11 +15,17 @@ function scheduleSubscription(sub) {
   const intervalMs = sub.periodMinutes * 60 * 1000;
   const handle = setInterval(async () => {
     try {
+      console.log(`Scheduler run started: ${jobId}`);
       const fresh = await Subscription.findById(sub._id);
-      if (!fresh) return cancelSubscriptionJob(jobId);
+      if (!fresh) {
+        console.log(`Scheduler run stopped (subscription missing): ${jobId}`);
+        return cancelSubscriptionJob(jobId);
+      }
 
       const msgs = await fetchSinceLast({ channelKey: fresh.channelKey, sinceMessageId: fresh.lastMessageId || 0 });
+      console.log(`Scheduler fetched ${msgs.length} message(s): ${jobId}`);
       const matched = fresh.keywords && fresh.keywords.length ? msgs.filter((m) => textMatchesKeywords(m.text, fresh.keywords)) : msgs;
+      console.log(`Scheduler matched ${matched.length} message(s): ${jobId}`);
 
       if (matched.length) {
         const populated = await fresh.populate('userId');
@@ -39,6 +45,7 @@ function scheduleSubscription(sub) {
 
       const newCheckpoint = matched.length ? matched[matched.length - 1].messageId : (msgs[msgs.length - 1]?.messageId || fresh.lastMessageId || 0);
       await Subscription.updateOne({ _id: fresh._id }, { $set: { lastRunAt: new Date(), lastMessageId: newCheckpoint } });
+      console.log(`Scheduler run completed: ${jobId}`);
     } catch (e) {
       console.error(`Scheduler error for job ${jobId}:`, e.message);
       // Don't cancel the job on error - let it retry next interval
@@ -58,6 +65,7 @@ function cancelSubscriptionJob(jobId) {
 async function scheduleAllSubscriptions(scheduleFn) {
   const subs = await Subscription.find({ periodMinutes: { $gt: 0 } }).lean();
   subs.forEach((s) => scheduleFn(s));
+  return subs.length;
 }
 
 function setBot(botInstance) {
