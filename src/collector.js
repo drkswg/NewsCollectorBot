@@ -49,7 +49,8 @@ async function fetchSinceLast({ channelKey, sinceMessageId, sinceCutoffTimestamp
     date: Number(m.date),
     text: extractMessageText(m),
     link: buildPublicLink(res, m),
-    channelTitle
+    channelTitle,
+    rawMessage: m
   }));
 
   // If sinceCutoffTimestamp is specified, filter by date

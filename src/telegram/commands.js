@@ -3,7 +3,7 @@
 const { User } = require('../models/user');
 const { Subscription } = require('../models/subscription');
 const { fetchSinceLast, textMatchesKeywords, normalizeChannelKey } = require('../collector');
-const { formatLine } = require('../utils/format');
+const { sendFormattedMessage } = require('../utils/telegramSend');
 const { getTimezoneByCity, getUserCutoffTimestamp, TimezoneError } = require('../utils/timezone');
 const {
   startConversation,
@@ -440,7 +440,7 @@ async function handleCollect(ctx, state, text) {
         ? msgs.filter((m) => textMatchesKeywords(m.text, sub.keywords))
         : msgs;
 
-      await sendMatches(ctx, channelKey, matched, user.timezone);
+    await sendMatches(ctx, channelKey, matched, user.timezone);
 
       const newCheckpoint = matched.length
         ? matched[matched.length - 1].messageId
@@ -477,7 +477,7 @@ async function sendMatches(ctx, channelKey, messages, timezone) {
   if (!messages.length) return ctx.reply(`No matches for ${channelKey}.`);
   for (const m of messages) {
     // eslint-disable-next-line no-await-in-loop
-    await ctx.reply(formatLine(m, channelKey, timezone), { parse_mode: 'HTML', disable_web_page_preview: true });
+    await sendFormattedMessage(ctx.telegram, ctx.chat.id, m, channelKey, timezone);
   }
 }
 

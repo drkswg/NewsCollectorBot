@@ -15,6 +15,18 @@ function formatLine(m, channelKey, timezone) {
 }
 
 /**
+ * Format a short caption for media messages
+ * @param {Object} m - Message object with date, text, link, channelTitle
+ * @param {string} channelKey - Channel key/username
+ * @param {string} [timezone] - Optional IANA timezone for date display
+ */
+function formatCaption(m, channelKey, timezone) {
+  const dt = m.date ? formatDate(m.date, timezone) : '';
+  const channelName = m.channelTitle || channelKey;
+  return `${escapeHtml(channelName)} (${dt})`;
+}
+
+/**
  * Format a Unix timestamp as date string
  * @param {number} timestamp - Unix timestamp in seconds
  * @param {string} [timezone] - Optional IANA timezone (defaults to UTC)
@@ -50,4 +62,4 @@ function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-module.exports = { formatLine, formatDate, escapeHtml };
+module.exports = { formatLine, formatCaption, formatDate, escapeHtml };

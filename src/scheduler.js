@@ -2,7 +2,7 @@
 
 const { Subscription } = require('./models/subscription');
 const { fetchSinceLast, textMatchesKeywords } = require('./collector');
-const { formatLine } = require('./utils/format');
+const { sendFormattedMessage } = require('./utils/telegramSend');
 
 let bot;
 
@@ -35,7 +35,7 @@ function scheduleSubscription(sub) {
         for (const m of matched) {
           try {
             // eslint-disable-next-line no-await-in-loop
-            await bot.telegram.sendMessage(chatId, formatLine(m, fresh.channelKey, userTimezone), { parse_mode: 'HTML', disable_web_page_preview: true });
+            await sendFormattedMessage(bot.telegram, chatId, m, fresh.channelKey, userTimezone);
           } catch (sendErr) {
             console.error(`Failed to send message to user ${chatId}:`, sendErr.message);
             // Continue with other messages even if one fails
